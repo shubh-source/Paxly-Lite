@@ -115,6 +115,7 @@ export default function Chat() {
   const recordStartY                            = useRef(0);
   const recordStartX                            = useRef(0);
   const voiceRecordAction                       = useRef('send');
+  const recordStartTime                         = useRef(0);
   const [audioPreviewUrl, setAudioPreviewUrl]   = useState(null);
   const [audioPreviewBlob, setAudioPreviewBlob] = useState(null);
   const isRecordingAudio = recordState !== 'idle';
@@ -1309,11 +1310,12 @@ export default function Chat() {
     setShowingStudio(true); // Open Studio for preview instead of popup
   };
 
-  const sendVoiceNote = async (blob) => {
+  const sendVoiceNote = async (blob, initialDuration = null) => {
     if (!blob) return;
     const tempId = `temp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const localAudioUrl = URL.createObjectURL(blob);
     const replyTargetId = replyingTo?.id || null;
+    const durationVal = initialDuration || blob?.duration || null;
 
     // Instant optimistic update with playable local audio URL
     const tempMsg = {
@@ -1325,6 +1327,7 @@ export default function Chat() {
       media_url: localAudioUrl,
       _blobUrl: localAudioUrl,
       _audioBlob: blob,
+      _duration: durationVal,
       reply_to_id: replyTargetId,
       timestamp: new Date().toISOString(),
       isOptimistic: true,
@@ -1422,7 +1425,11 @@ export default function Chat() {
       const stream   = await navigator.mediaDevices.getUserMedia({ audio: true });
       const recorder = new MediaRecorder(stream);
       audioChunks.current = [];
-      recorder.ondataavailable = ev => audioChunks.current.push(ev.data);
+      recorder.ondataavailable = ev => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunks.current.push(ev.data);
+        }
+      };
       
       recorder.onstop = async () => {
         clearInterval(recordInterval.current);
@@ -1435,15 +1442,20 @@ export default function Chat() {
           return;
         }
 
+        const recordedSec = recordStartTime.current > 0
+          ? Math.max(1, Math.round((Date.now() - recordStartTime.current) / 1000))
+          : Math.max(1, recordTime || 1);
+
         if (audioChunks.current.length > 0) {
           const blob = new Blob(audioChunks.current, { type: 'audio/webm' });
+          blob.duration = recordedSec;
           if (action === 'preview') {
             setAudioPreviewBlob(blob);
             setAudioPreviewUrl(URL.createObjectURL(blob));
             setRecordState('preview');
           } else if (action === 'send') {
             setRecordState('idle');
-            sendVoiceNote(blob);
+            sendVoiceNote(blob, recordedSec);
           }
         } else {
           setRecordState('idle');
@@ -1457,7 +1469,14 @@ export default function Chat() {
       setAudioRecorder(recorder);
       setRecordState('holding');
       setRecordTime(0);
-      recordInterval.current = setInterval(() => setRecordTime(p => p + 1), 1000);
+      recordStartTime.current = Date.now();
+      recordInterval.current = setInterval(() => {
+        if (recordStartTime.current > 0) {
+          setRecordTime(Math.round((Date.now() - recordStartTime.current) / 1000));
+        } else {
+          setRecordTime(p => p + 1);
+        }
+      }, 500);
     } catch (err) { console.error('Audio recording failed', err); }
   };
 
@@ -1502,10 +1521,11 @@ export default function Chat() {
   const sendPreviewVoiceRecord = () => {
     if (!audioPreviewBlob) return;
     const blob = audioPreviewBlob;
+    const dur = blob?.duration || null;
     setAudioPreviewBlob(null);
     setAudioPreviewUrl(null);
     setRecordState('idle');
-    sendVoiceNote(blob);
+    sendVoiceNote(blob, dur);
   };
 
   const sendLockedVoiceRecord = () => {
@@ -2686,7 +2706,7 @@ gba(255,255,255,0.06), var(--theme-accent) 15%, transparent);
 
                       {/* AUDIO */}
                       {msg.message_type === 'audio' && (
-                        <VoiceNotePlayer src={msg.media_url} isMe={me} theme={activeTheme} encryptionKey={encryptionKey} />
+                        <VoiceNotePlayer src={msg.media_url} isMe={me} theme={activeTheme} encryptionKey={encryptionKey} initialDuration={msg._duration} />
                       )}
 
                       {/* TEXT */}

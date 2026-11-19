@@ -22,11 +22,24 @@ function VoicePlayer({ id, url, customName, fromName, createdAt, size, onDelete,
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [current, setCurrent] = useState(0);
+  const durationRef = useRef(0);
 
   const toggle = () => {
     if (!audioRef.current) return;
-    if (playing) { audioRef.current.pause(); setPlaying(false); }
-    else { audioRef.current.play(); setPlaying(true); }
+    if (playing) { 
+      audioRef.current.pause(); 
+      setPlaying(false); 
+    } else { 
+      const d = durationRef.current;
+      if (d > 0 && current >= d - 0.1) {
+        audioRef.current.currentTime = 0;
+        setCurrent(0);
+        setProgress(0);
+      }
+      audioRef.current.play()
+        .then(() => setPlaying(true))
+        .catch(() => setPlaying(false));
+    }
   };
 
   return (
@@ -42,9 +55,42 @@ function VoicePlayer({ id, url, customName, fromName, createdAt, size, onDelete,
       <audio
         ref={audioRef}
         src={url}
-        onTimeUpdate={e => { setCurrent(e.target.currentTime); setProgress((e.target.currentTime / e.target.duration) * 100 || 0); }}
-        onLoadedMetadata={e => setDuration(e.target.duration)}
+        onTimeUpdate={e => {
+          const cur = e.target.currentTime;
+          setCurrent(cur);
+          const d = durationRef.current || (isFinite(e.target.duration) ? e.target.duration : 0);
+          if (d > 0) {
+            setProgress(Math.min(100, (cur / d) * 100));
+            if (cur >= d - 0.08) {
+              e.target.pause();
+              e.target.currentTime = 0;
+              setPlaying(false);
+              setProgress(0);
+              setCurrent(0);
+            }
+          }
+        }}
+        onLoadedMetadata={e => {
+          const a = e.target;
+          if (a.duration && isFinite(a.duration) && a.duration > 0) {
+            setDuration(a.duration);
+            durationRef.current = a.duration;
+          } else {
+            const onSeeked = () => {
+              a.removeEventListener('seeked', onSeeked);
+              const actualD = a.currentTime;
+              a.currentTime = 0;
+              if (actualD > 0 && isFinite(actualD)) {
+                setDuration(actualD);
+                durationRef.current = actualD;
+              }
+            };
+            a.addEventListener('seeked', onSeeked, { once: true });
+            try { a.currentTime = 1e101; } catch {}
+          }
+        }}
         onEnded={() => { setPlaying(false); setProgress(0); setCurrent(0); }}
+        onPause={() => setPlaying(false)}
       />
       <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
         {/* Play button */}

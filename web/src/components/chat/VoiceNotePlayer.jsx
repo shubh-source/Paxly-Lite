@@ -2,19 +2,65 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Icons } from '../ui/Icons';
 import { decryptMediaBlob } from '../../services/crypto';
 
-export default function VoiceNotePlayer({ src, isMe, theme, encryptionKey }) {
+export default function VoiceNotePlayer({ src, isMe, theme, encryptionKey, initialDuration = 0 }) {
   const [isPlaying, setIsPlaying] = useState(false);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(() => (initialDuration && isFinite(initialDuration) ? initialDuration : 0));
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [localSrc, setLocalSrc] = useState(src);
   const audioRef = useRef(null);
   const progressRef = useRef(null);
+  const durationRef = useRef(duration);
+
+  useEffect(() => {
+    if (initialDuration && isFinite(initialDuration) && initialDuration > 0) {
+      setDuration(initialDuration);
+      durationRef.current = initialDuration;
+    }
+  }, [initialDuration]);
+
+  useEffect(() => {
+    durationRef.current = duration;
+  }, [duration]);
+
+  // Decode audio duration via Web Audio API or seek trick
+  const detectDuration = async (blobOrUrl) => {
+    if (durationRef.current > 0 && isFinite(durationRef.current)) return;
+    try {
+      let arrayBuffer;
+      if (blobOrUrl instanceof Blob) {
+        arrayBuffer = await blobOrUrl.arrayBuffer();
+      } else if (typeof blobOrUrl === 'string' && (blobOrUrl.startsWith('blob:') || blobOrUrl.startsWith('data:'))) {
+        const res = await fetch(blobOrUrl);
+        const b = await res.blob();
+        arrayBuffer = await b.arrayBuffer();
+      }
+      if (arrayBuffer && arrayBuffer.byteLength > 0) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          try {
+            const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+            if (decoded && isFinite(decoded.duration) && decoded.duration > 0) {
+              setDuration(decoded.duration);
+              durationRef.current = decoded.duration;
+              return;
+            }
+          } finally {
+            ctx.close().catch(() => {});
+          }
+        }
+      }
+    } catch (e) {
+      // Decode audio failed or not supported in this context
+    }
+  };
 
   useEffect(() => {
     if (!src) return;
     if (src.startsWith('blob:') || src.startsWith('data:')) {
       setLocalSrc(src);
+      detectDuration(src);
       return;
     }
 
@@ -39,6 +85,7 @@ export default function VoiceNotePlayer({ src, isMe, theme, encryptionKey }) {
         if (!isMounted) return;
         objectUrl = URL.createObjectURL(finalBlob);
         setLocalSrc(objectUrl);
+        detectDuration(finalBlob);
       })
       .catch(err => {
         if (!isMounted) return;
@@ -59,24 +106,98 @@ export default function VoiceNotePlayer({ src, isMe, theme, encryptionKey }) {
     if (!audio) return;
 
     const setAudioData = () => {
-      // Some browsers return Infinity for duration of webm/ogg files
-      if (audio.duration && audio.duration !== Infinity) {
+      if (audio.duration && isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
+        durationRef.current = audio.duration;
+      } else if (!durationRef.current || durationRef.current === 0) {
+        // Chromium / Android WebM duration seek-to-end fix
+        const onSeeked = () => {
+          audio.removeEventListener('seeked', onSeeked);
+          const dur = audio.currentTime;
+          audio.currentTime = 0;
+          if (dur > 0 && isFinite(dur)) {
+            setDuration(dur);
+            durationRef.current = dur;
+          }
+        };
+        audio.addEventListener('seeked', onSeeked, { once: true });
+        try {
+          audio.currentTime = 1e101;
+        } catch {}
       }
     };
-    const setAudioTime = () => setCurrentTime(audio.currentTime);
-    const onEnd = () => setIsPlaying(false);
+
+    let lastTime = 0;
+    let sameTimeCount = 0;
+
+    const setAudioTime = () => {
+      const cur = audio.currentTime;
+      setCurrentTime(cur);
+
+      const d = durationRef.current;
+      // 1. If reached duration, immediately stop and reset to start
+      if (d > 0 && cur >= d - 0.08) {
+        audio.pause();
+        audio.currentTime = 0;
+        setCurrentTime(0);
+        setIsPlaying(false);
+        lastTime = 0;
+        sameTimeCount = 0;
+        return;
+      }
+
+      // 2. Fallback: If playing, but currentTime stopped advancing for several ticks (audio finished but browser didn't fire ended)
+      if (cur > 0 && cur === lastTime) {
+        sameTimeCount++;
+        if (sameTimeCount >= 4) { // ~1 second with no time advance
+          audio.pause();
+          if (!durationRef.current || durationRef.current === 0) {
+            setDuration(cur);
+            durationRef.current = cur;
+          }
+          audio.currentTime = 0;
+          setCurrentTime(0);
+          setIsPlaying(false);
+          sameTimeCount = 0;
+        }
+      } else {
+        lastTime = cur;
+        sameTimeCount = 0;
+      }
+    };
+
+    const onEnd = () => {
+      audio.pause();
+      audio.currentTime = 0;
+      setCurrentTime(0);
+      setIsPlaying(false);
+      lastTime = 0;
+      sameTimeCount = 0;
+    };
+
+    const onPause = () => {
+      const d = durationRef.current;
+      if (d > 0 && audio.currentTime >= d - 0.1) {
+        audio.currentTime = 0;
+        setCurrentTime(0);
+      }
+      setIsPlaying(false);
+    };
 
     audio.addEventListener('loadedmetadata', setAudioData);
+    audio.addEventListener('canplaythrough', setAudioData);
     audio.addEventListener('timeupdate', setAudioTime);
     audio.addEventListener('ended', onEnd);
+    audio.addEventListener('pause', onPause);
 
     return () => {
       audio.removeEventListener('loadedmetadata', setAudioData);
+      audio.removeEventListener('canplaythrough', setAudioData);
       audio.removeEventListener('timeupdate', setAudioTime);
       audio.removeEventListener('ended', onEnd);
+      audio.removeEventListener('pause', onPause);
     };
-  }, []);
+  }, [localSrc]);
 
   const togglePlay = (e) => {
     e.stopPropagation(); // Prevent opening secure modal
@@ -84,10 +205,22 @@ export default function VoiceNotePlayer({ src, isMe, theme, encryptionKey }) {
     
     if (isPlaying) {
       audioRef.current.pause();
+      setIsPlaying(false);
     } else {
-      audioRef.current.play();
+      const d = durationRef.current;
+      if ((d > 0 && currentTime >= d - 0.1) || audioRef.current.ended) {
+        audioRef.current.currentTime = 0;
+        setCurrentTime(0);
+      }
+      audioRef.current.play()
+        .then(() => {
+          setIsPlaying(true);
+        })
+        .catch(err => {
+          console.warn("Audio play prevented:", err);
+          setIsPlaying(false);
+        });
     }
-    setIsPlaying(!isPlaying);
   };
 
   const toggleSpeed = (e) => {
@@ -172,7 +305,7 @@ export default function VoiceNotePlayer({ src, isMe, theme, encryptionKey }) {
         {/* Progress Text */}
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', color: fgColor, opacity: 0.6, padding: '0 2px', fontWeight: 500 }}>
           <span>{formatTime(currentTime)}</span>
-          <span>{duration ? formatTime(duration) : '...'}</span>
+          <span>{duration ? formatTime(duration) : '0:00'}</span>
         </div>
       </div>
       
