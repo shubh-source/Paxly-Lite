@@ -37,7 +37,10 @@ class VerifyPaymentRequest(BaseModel):
 @router.post("/create-premium-order")
 async def create_premium_order(req: CreateOrderRequest, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     client = get_razorpay_client()
+    is_prod = getattr(settings, "ENVIRONMENT", "").lower() == "production"
     if not client:
+        if is_prod:
+            raise HTTPException(500, "Payment gateway is not configured.")
         # Mock order response for local/testing development when real keys are not set
         return {"id": "order_mock_" + cu.id[:8], "amount": req.amount * 100, "currency": req.currency}
 
@@ -105,10 +108,17 @@ async def create_booking_order(data: PaymentCreate, cu: User = Depends(get_curre
 @router.post("/verify-premium")
 async def verify_premium_payment(req: VerifyPaymentRequest, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     client = get_razorpay_client()
-    if not client or req.razorpay_order_id.startswith("order_mock_"):
+    is_prod = getattr(settings, "ENVIRONMENT", "").lower() == "production"
+    is_mock = req.razorpay_order_id.startswith("order_mock_")
+    if is_mock:
+        if is_prod:
+            raise HTTPException(400, "Mock payment orders are strictly forbidden in production.")
         await db.execute(update(User).where(User.id == cu.id).values(is_premium=True))
         await db.commit()
         return {"status": "success", "message": "Mock payment verified and Premium unlocked!"}
+
+    if not client:
+        raise HTTPException(500, "Payment gateway is not configured on server.")
 
     try:
         client.utility.verify_payment_signature({

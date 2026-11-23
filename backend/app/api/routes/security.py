@@ -201,8 +201,9 @@ async def delete_intruder_log(log_id: int, db: AsyncSession = Depends(get_db), c
 @router.get("/intruder/photo/{filename}")
 async def get_intruder_photo(filename: str):
     from fastapi.responses import FileResponse
-    path = os.path.join(settings.MEDIA_DIR, "intruder", filename)
-    if not os.path.exists(path): raise HTTPException(404)
+    clean_name = os.path.basename(filename)
+    path = os.path.join(settings.MEDIA_DIR, "intruder", clean_name)
+    if not os.path.isfile(path): raise HTTPException(404, "Photo not found.")
     return FileResponse(path)
 @router.post("/pin/set")
 async def set_pin(req: PINSetRequest, db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):

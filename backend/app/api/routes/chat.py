@@ -11,11 +11,17 @@ from app.core.security import get_current_user
 from app.core.database import get_db
 from app.core.config import settings
 from app.core.encryption import encrypt_data, decrypt_data
-import os, uuid, shutil, json
+import os, uuid, shutil, json, asyncio
 from app.core.storage import storage
 from app.core.media_lifecycle import cleanup_message_media_if_unshared
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
+
+_reaction_locks: Dict[str, asyncio.Lock] = {}
+def _get_reaction_lock(key: str) -> asyncio.Lock:
+    if key not in _reaction_locks:
+        _reaction_locks[key] = asyncio.Lock()
+    return _reaction_locks[key]
 
 def _to_iso_utc(dt: Optional[datetime]) -> Optional[str]:
     if dt is None:
@@ -519,51 +525,52 @@ async def react(message_id: str, data: ReactionAdd, cu: User = Depends(get_curre
     elif cu.partner_id:
         user_ids.append(cu.partner_id)
 
-    # Enforce couple space isolation and reconcile id / temp_id
-    stmt = (
-        select(Message)
-        .filter(
-            or_(
-                Message.id == message_id,
-                Message.temp_id == message_id
-            ),
-            Message.couple_space_id == space_id
+    # Enforce couple space isolation and reconcile id / temp_id under lock
+    async with _get_reaction_lock(message_id):
+        stmt = (
+            select(Message)
+            .filter(
+                or_(
+                    Message.id == message_id,
+                    Message.temp_id == message_id
+                ),
+                Message.couple_space_id == space_id
+            )
         )
-    )
-    res = await db.execute(stmt)
-    msg = res.scalars().first()
-    if not msg:
-        raise HTTPException(404, "Message not found in your couple space.")
-    
-    from sqlalchemy.orm.attributes import flag_modified
-    curr_reactions = dict(safe_parse_reactions(msg.reactions))
-    if data.emoji:
-        curr_reactions[cu.id] = data.emoji
-    else:
-        curr_reactions.pop(cu.id, None)
+        res = await db.execute(stmt)
+        msg = res.scalars().first()
+        if not msg:
+            raise HTTPException(404, "Message not found in your couple space.")
+        
+        from sqlalchemy.orm.attributes import flag_modified
+        curr_reactions = dict(safe_parse_reactions(msg.reactions))
+        if data.emoji:
+            curr_reactions[cu.id] = data.emoji
+        else:
+            curr_reactions.pop(cu.id, None)
 
-    msg.reactions = curr_reactions
-    flag_modified(msg, "reactions")
-    await db.commit()
+        msg.reactions = curr_reactions
+        flag_modified(msg, "reactions")
+        await db.commit()
 
-    reaction_evt = {
-        "type": "reaction",
-        "message_id": msg.id,
-        "temp_id": msg.temp_id,
-        "user_id": cu.id,
-        "emoji": data.emoji,
-        "reactions": curr_reactions
-    }
-    try:
-        from app.websocket.manager import manager
-        await manager.send_to_space(space_id, reaction_evt)
-        partner_sockets_in_space = manager.spaces.get(space_id, {}).get(partner_id)
-        if partner_id and not partner_sockets_in_space:
-            await manager.send_to_user(partner_id, reaction_evt)
-    except Exception as e:
-        print(f"WS Broadcast error: {e}")
+        reaction_evt = {
+            "type": "reaction",
+            "message_id": msg.id,
+            "temp_id": msg.temp_id,
+            "user_id": cu.id,
+            "emoji": data.emoji,
+            "reactions": curr_reactions
+        }
+        try:
+            from app.websocket.manager import manager
+            await manager.send_to_space(space_id, reaction_evt)
+            partner_sockets_in_space = manager.spaces.get(space_id, {}).get(partner_id)
+            if partner_id and not partner_sockets_in_space:
+                await manager.send_to_user(partner_id, reaction_evt)
+        except Exception as e:
+            print(f"WS Broadcast error: {e}")
 
-    return {"ok": True, "reactions": curr_reactions}
+        return {"ok": True, "reactions": curr_reactions}
 
 @router.delete("/messages/{message_id}/react")
 async def remove_reaction(message_id: str, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
@@ -577,48 +584,49 @@ async def remove_reaction(message_id: str, cu: User = Depends(get_current_user),
     elif cu.partner_id:
         user_ids.append(cu.partner_id)
 
-    # Enforce couple space isolation and reconcile id / temp_id
-    stmt = (
-        select(Message)
-        .filter(
-            or_(
-                Message.id == message_id,
-                Message.temp_id == message_id
-            ),
-            Message.couple_space_id == space_id
+    # Enforce couple space isolation and reconcile id / temp_id under lock
+    async with _get_reaction_lock(message_id):
+        stmt = (
+            select(Message)
+            .filter(
+                or_(
+                    Message.id == message_id,
+                    Message.temp_id == message_id
+                ),
+                Message.couple_space_id == space_id
+            )
         )
-    )
-    res = await db.execute(stmt)
-    msg = res.scalars().first()
-    if not msg:
-        raise HTTPException(404, "Message not found in your couple space.")
-    
-    from sqlalchemy.orm.attributes import flag_modified
-    curr_reactions = dict(safe_parse_reactions(msg.reactions))
-    curr_reactions.pop(cu.id, None)
+        res = await db.execute(stmt)
+        msg = res.scalars().first()
+        if not msg:
+            raise HTTPException(404, "Message not found in your couple space.")
+        
+        from sqlalchemy.orm.attributes import flag_modified
+        curr_reactions = dict(safe_parse_reactions(msg.reactions))
+        curr_reactions.pop(cu.id, None)
 
-    msg.reactions = curr_reactions
-    flag_modified(msg, "reactions")
-    await db.commit()
+        msg.reactions = curr_reactions
+        flag_modified(msg, "reactions")
+        await db.commit()
 
-    reaction_evt = {
-        "type": "reaction",
-        "message_id": msg.id,
-        "temp_id": msg.temp_id,
-        "user_id": cu.id,
-        "emoji": None,
-        "reactions": curr_reactions
-    }
-    try:
-        from app.websocket.manager import manager
-        await manager.send_to_space(space_id, reaction_evt)
-        partner_sockets_in_space = manager.spaces.get(space_id, {}).get(partner_id)
-        if partner_id and not partner_sockets_in_space:
-            await manager.send_to_user(partner_id, reaction_evt)
-    except Exception as e:
-        print(f"WS Broadcast error: {e}")
+        reaction_evt = {
+            "type": "reaction",
+            "message_id": msg.id,
+            "temp_id": msg.temp_id,
+            "user_id": cu.id,
+            "emoji": None,
+            "reactions": curr_reactions
+        }
+        try:
+            from app.websocket.manager import manager
+            await manager.send_to_space(space_id, reaction_evt)
+            partner_sockets_in_space = manager.spaces.get(space_id, {}).get(partner_id)
+            if partner_id and not partner_sockets_in_space:
+                await manager.send_to_user(partner_id, reaction_evt)
+        except Exception as e:
+            print(f"WS Broadcast error: {e}")
 
-    return {"ok": True, "reactions": curr_reactions}
+        return {"ok": True, "reactions": curr_reactions}
 
 @router.patch("/messages/{message_id}")
 async def edit_message(

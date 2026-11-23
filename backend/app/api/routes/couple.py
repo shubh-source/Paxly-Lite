@@ -109,6 +109,10 @@ class DirectLinkRequest(BaseModel):
 
 @router.post("/link-direct")
 async def link_direct(data: DirectLinkRequest, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    is_prod = getattr(settings, "ENVIRONMENT", "").lower() == "production"
+    if is_prod:
+        raise HTTPException(403, "Direct linking is disabled in production. Please use invite codes.")
+
     target_user = None
     if data.partner_id:
         res = await db.execute(select(User).filter(User.id == data.partner_id))
@@ -121,6 +125,8 @@ async def link_direct(data: DirectLinkRequest, cu: User = Depends(get_current_us
         raise HTTPException(404, "Partner not found with provided details.")
     if target_user.id == cu.id:
         raise HTTPException(400, "Cannot link with yourself.")
+    if target_user.partner_id and target_user.partner_id != cu.id:
+        raise HTTPException(400, "Target user is already linked with another partner.")
 
     cu.partner_id = target_user.id
     target_user.partner_id = cu.id

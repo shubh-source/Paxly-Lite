@@ -10,7 +10,7 @@ from app.models.orm import User, Message, CallLog, Note
 from app.websocket.manager import manager
 from app.services.push_service import push_service
 from app.core.encryption import encrypt_data, decrypt_data
-import json, uuid, logging
+import asyncio, json, uuid, logging
 
 logger = logging.getLogger(__name__)
 
@@ -122,15 +122,124 @@ async def websocket_endpoint(websocket: WebSocket):
                     v_limit = payload.get("view_limit", 1)
                     reply_id = payload.get("reply_to_id")
 
-                    # Fast in-memory deduplication: if already processed via WebSocket/REST, echo existing immediately
+                    # Fast in-memory & database deduplication: if already processed via WebSocket/REST, echo existing immediately
                     if temp_id:
                         cached_msg = manager.get_processed_message(space_id, temp_id)
+                        if not cached_msg:
+                            async with AsyncSessionLocal() as db:
+                                d_res = await db.execute(
+                                    select(Message).filter(
+                                        Message.couple_space_id == space_id,
+                                        Message.temp_id == temp_id
+                                    )
+                                )
+                                existing_m = d_res.scalars().first()
+                                if existing_m:
+                                    from app.api.routes.chat import safe_parse_reactions
+                                    text_val = existing_m.text or ""
+                                    try:
+                                        text_val = decrypt_data(text_val)
+                                    except Exception:
+                                        pass
+                                    cached_msg = {
+                                        "type": "chat_message",
+                                        "id": str(existing_m.id),
+                                        "temp_id": temp_id,
+                                        "sender_id": existing_m.sender_id,
+                                        "sender_name": existing_m.sender_name,
+                                        "message_type": existing_m.message_type or "text",
+                                        "text": text_val,
+                                        "media_url": existing_m.media_url,
+                                        "reactions": safe_parse_reactions(existing_m.reactions),
+                                        "is_once_view": existing_m.is_once_view,
+                                        "view_limit": existing_m.view_limit,
+                                        "views_used": existing_m.views_used,
+                                        "reply_to_id": existing_m.reply_to_id,
+                                        "timestamp": existing_m.timestamp.isoformat() + "Z" if existing_m.timestamp else now_ts.isoformat() + "Z"
+                                    }
+                                    manager.record_processed_message(space_id, temp_id, cached_msg)
                         if cached_msg:
                             try:
                                 await websocket.send_json(cached_msg)
                             except Exception:
                                 pass
                             continue
+
+                    # Persist to database inside a transaction and commit BEFORE broadcasting (guarantees zero message loss)
+                    valid_reply_id = reply_id
+                    try:
+                        async with AsyncSessionLocal() as db:
+                            # Validate reply reference strictly within current space
+                            if reply_id:
+                                rep_res = await db.execute(
+                                    select(Message.id).filter(
+                                        Message.id == reply_id,
+                                        Message.couple_space_id == space_id
+                                    )
+                                )
+                                if not rep_res.scalar():
+                                    try:
+                                        await websocket.send_json({
+                                            "type": "chat_message_error",
+                                            "temp_id": temp_id,
+                                            "message": "Referenced reply message not found in your couple space."
+                                        })
+                                    except Exception:
+                                        pass
+                                    continue
+
+                            msg = Message(
+                                id=msg_id, couple_space_id=space_id, sender_id=user_id,
+                                sender_name=user_name,
+                                message_type=msg_type, text=encrypted_text,
+                                media_url=media_url, is_once_view=is_once,
+                                view_limit=v_limit, timestamp=now_ts,
+                                reply_to_id=valid_reply_id,
+                                temp_id=temp_id
+                            )
+                            # Auto-save audio to voice notes
+                            if msg.media_url and not msg.is_once_view and msg.message_type == "audio":
+                                from app.models.orm import VoiceNote
+                                vn = VoiceNote(
+                                    id=str(uuid.uuid4()),
+                                    couple_space_id=space_id,
+                                    sender_id=user_id,
+                                    url=msg.media_url,
+                                    filename="voice_note.webm",
+                                    custom_name="Chat Whisper",
+                                    size=0,
+                                    created_at=now_ts
+                                )
+                                db.add(vn)
+
+                            # Auto-save non-ephemeral images and videos to couple's Memory Vault
+                            if msg.media_url and not msg.is_once_view and msg.message_type in ("image", "video"):
+                                from app.models.orm import Memory
+                                mem = Memory(
+                                    id=str(uuid.uuid4()),
+                                    couple_space_id=space_id,
+                                    title="Chat Photo" if msg.message_type == "image" else "Chat Video",
+                                    description=raw_text or "",
+                                    date=now_ts.strftime("%Y-%m-%d"),
+                                    image_url=msg.media_url,
+                                    created_by=user_id,
+                                    created_at=now_ts
+                                )
+                                db.add(mem)
+
+                            db.add(msg)
+                            await db.commit()
+                    except Exception as db_err:
+                        logger.error(f"Failed to persist chat message: {db_err}")
+                        try:
+                            await websocket.send_json({
+                                "type": "chat_message_error",
+                                "temp_id": temp_id,
+                                "message": "Failed to persist message to database"
+                            })
+                        except Exception:
+                            pass
+                        continue
 
                     broadcast_data = {
                         "type": "chat_message", 
@@ -145,7 +254,7 @@ async def websocket_endpoint(websocket: WebSocket):
                         "is_once_view": is_once,
                         "view_limit": v_limit,
                         "views_used": 0,
-                        "reply_to_id": reply_id,
+                        "reply_to_id": valid_reply_id,
                         "timestamp": now_ts.isoformat() + "Z"
                     }
 
@@ -158,7 +267,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     except Exception as ack_err:
                         logger.warning(f"Failed to ACK sender: {ack_err}")
 
-                    # 2. IMMEDIATE REAL-TIME BROADCAST TO PARTNER (<10ms)
+                    # 2. CONFIRMED REAL-TIME BROADCAST TO PARTNER (<10ms)
                     try:
                         await manager.send_to_space(space_id, broadcast_data, exclude_socket=websocket)
                         partner_sockets_in_space = manager.spaces.get(space_id, {}).get(partner_id)
@@ -182,85 +291,6 @@ async def websocket_endpoint(websocket: WebSocket):
                         t_push = asyncio.create_task(_send_chat_push())
                         _background_tasks.add(t_push)
                         t_push.add_done_callback(_background_tasks.discard)
-
-                    # 3. CONCURRENT NON-BLOCKING PERSISTENCE (Runs in parallel without blocking WebSocket loop)
-                    async def _persist_message():
-                        import asyncio
-                        for attempt in range(2):
-                            try:
-                                async with AsyncSessionLocal() as db:
-                                    # Validate reply reference strictly within current space
-                                    valid_reply_id = reply_id
-                                    if reply_id:
-                                        rep_res = await db.execute(
-                                            select(Message.id).filter(
-                                                Message.id == reply_id,
-                                                Message.couple_space_id == space_id
-                                            )
-                                        )
-                                        if not rep_res.scalar():
-                                            valid_reply_id = None
-
-                                    msg = Message(
-                                        id=msg_id, couple_space_id=space_id, sender_id=user_id,
-                                        sender_name=user_name,
-                                        message_type=msg_type, text=encrypted_text,
-                                        media_url=media_url, is_once_view=is_once,
-                                        view_limit=v_limit, timestamp=now_ts,
-                                        reply_to_id=valid_reply_id,
-                                        temp_id=temp_id
-                                    )
-                                    # Auto-save audio to voice notes
-                                    if msg.media_url and not msg.is_once_view and msg.message_type == "audio":
-                                        from app.models.orm import VoiceNote
-                                        vn = VoiceNote(
-                                            id=str(uuid.uuid4()),
-                                            couple_space_id=space_id,
-                                            sender_id=user_id,
-                                            url=msg.media_url,
-                                            filename="voice_note.webm",
-                                            custom_name="Chat Whisper",
-                                            size=0,
-                                            created_at=now_ts
-                                        )
-                                        db.add(vn)
-
-                                    # Auto-save non-ephemeral images and videos to couple's Memory Vault
-                                    if msg.media_url and not msg.is_once_view and msg.message_type in ("image", "video"):
-                                        from app.models.orm import Memory
-                                        mem = Memory(
-                                            id=str(uuid.uuid4()),
-                                            couple_space_id=space_id,
-                                            title="Chat Photo" if msg.message_type == "image" else "Chat Video",
-                                            description=raw_text or "",
-                                            date=now_ts.strftime("%Y-%m-%d"),
-                                            image_url=msg.media_url,
-                                            created_by=user_id,
-                                            created_at=now_ts
-                                        )
-                                        db.add(mem)
-
-                                    db.add(msg)
-                                    await db.commit()
-                                    return
-                            except Exception as db_err:
-                                logger.error(f"Failed to persist chat message (attempt {attempt+1}): {db_err}")
-                                if attempt == 1:
-                                    try:
-                                        await websocket.send_json({
-                                            "type": "chat_message_error",
-                                            "temp_id": temp_id,
-                                            "message": "Failed to persist message to database"
-                                        })
-                                    except Exception:
-                                        pass
-                                else:
-                                    await asyncio.sleep(0.5)
-
-                    import asyncio
-                    persist_task = asyncio.create_task(_persist_message())
-                    _background_tasks.add(persist_task)
-                    persist_task.add_done_callback(_background_tasks.discard)
 
                 elif p_type == "ping":
                     try:
@@ -286,76 +316,66 @@ async def websocket_endpoint(websocket: WebSocket):
                     temp_id = payload.get("temp_id")
                     emoji = payload.get("emoji")
                     if message_id or temp_id:
-                        # 1. IMMEDIATE IN-MEMORY REAL-TIME BROADCAST (<5ms)
-                        # Zero wait: partner receives reaction immediately on screen without blocking on DB roundtrips
-                        instant_evt = {
-                            "type": "reaction",
-                            "message_id": message_id,
-                            "temp_id": temp_id,
-                            "user_id": user_id,
-                            "emoji": emoji
-                        }
                         try:
-                            await manager.send_to_space(space_id, instant_evt, exclude_socket=websocket)
-                            partner_sockets_in_space = manager.spaces.get(space_id, {}).get(partner_id)
-                            if partner_id and not partner_sockets_in_space:
-                                await manager.send_to_user(partner_id, instant_evt, exclude_socket=websocket)
-                        except Exception as b_err:
-                            logger.warning(f"Error instant-broadcasting reaction: {b_err}")
-
-                        # 2. CONCURRENT NON-BLOCKING PERSISTENCE (Runs in background without delaying real-time delivery)
-                        async def _persist_reaction():
-                            try:
-                                async with AsyncSessionLocal() as db:
-                                    stmt = (
-                                        select(Message)
-                                        .filter(
-                                            or_(
-                                                Message.id == message_id if message_id else False,
-                                                Message.temp_id == message_id if message_id else False,
-                                                Message.id == temp_id if temp_id else False,
-                                                Message.temp_id == temp_id if temp_id else False,
-                                            ),
-                                            Message.couple_space_id == space_id
-                                        )
+                            async with AsyncSessionLocal() as db:
+                                stmt = (
+                                    select(Message)
+                                    .filter(
+                                        or_(
+                                            Message.id == message_id if message_id else False,
+                                            Message.temp_id == message_id if message_id else False,
+                                            Message.id == temp_id if temp_id else False,
+                                            Message.temp_id == temp_id if temp_id else False,
+                                        ),
+                                        Message.couple_space_id == space_id
                                     )
-                                    res = await db.execute(stmt)
-                                    msg = res.scalars().first()
-                                    if msg:
-                                        from app.api.routes.chat import safe_parse_reactions
-                                        from sqlalchemy.orm.attributes import flag_modified
-                                        curr_reactions = dict(safe_parse_reactions(msg.reactions))
-                                        if emoji:
-                                            curr_reactions[user_id] = emoji
-                                        else:
-                                            curr_reactions.pop(user_id, None)
+                                )
+                                res = await db.execute(stmt)
+                                msg = res.scalars().first()
+                                if not msg:
+                                    try:
+                                        await websocket.send_json({
+                                            "type": "error",
+                                            "message": "Message not found in your couple space."
+                                        })
+                                    except Exception:
+                                        pass
+                                    continue
 
-                                        msg.reactions = curr_reactions
-                                        flag_modified(msg, "reactions")
-                                        await db.commit()
+                                from app.api.routes.chat import safe_parse_reactions
+                                from sqlalchemy.orm.attributes import flag_modified
+                                curr_reactions = dict(safe_parse_reactions(msg.reactions))
+                                if emoji:
+                                    curr_reactions[user_id] = emoji
+                                else:
+                                    curr_reactions.pop(user_id, None)
 
-                                        # Authoritative confirmed state broadcast with full verified DB dictionary
-                                        confirmed_evt = {
-                                            "type": "reaction",
-                                            "message_id": msg.id,
-                                            "temp_id": msg.temp_id,
-                                            "user_id": user_id,
-                                            "emoji": emoji,
-                                            "reactions": curr_reactions
-                                        }
-                                        await manager.send_to_space(space_id, confirmed_evt)
-                                        partner_sockets = manager.spaces.get(space_id, {}).get(partner_id)
-                                        if partner_id and not partner_sockets:
-                                            await manager.send_to_user(partner_id, confirmed_evt)
-                                    else:
-                                        logger.warning(f"Reaction target message not found: {message_id} / {temp_id} in space {space_id}")
-                            except Exception as db_r_err:
-                                logger.error(f"Error persisting reaction: {db_r_err}")
+                                msg.reactions = curr_reactions
+                                flag_modified(msg, "reactions")
+                                await db.commit()
 
-                        import asyncio
-                        r_task = asyncio.create_task(_persist_reaction())
-                        _background_tasks.add(r_task)
-                        r_task.add_done_callback(_background_tasks.discard)
+                                # Authoritative confirmed state broadcast with full verified DB dictionary
+                                confirmed_evt = {
+                                    "type": "reaction",
+                                    "message_id": msg.id,
+                                    "temp_id": msg.temp_id,
+                                    "user_id": user_id,
+                                    "emoji": emoji,
+                                    "reactions": curr_reactions
+                                }
+                                await manager.send_to_space(space_id, confirmed_evt)
+                                partner_sockets = manager.spaces.get(space_id, {}).get(partner_id)
+                                if partner_id and not partner_sockets:
+                                    await manager.send_to_user(partner_id, confirmed_evt)
+                        except Exception as db_r_err:
+                            logger.error(f"Error persisting reaction: {db_r_err}")
+                            try:
+                                await websocket.send_json({
+                                    "type": "error",
+                                    "message": "Failed to update reaction"
+                                })
+                            except Exception:
+                                pass
 
                 elif p_type in ["message_edit", "message_edited"]:
                     message_id = payload.get("message_id")

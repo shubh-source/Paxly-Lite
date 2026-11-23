@@ -4,7 +4,8 @@ from typing import Optional
 from app.services.email_service import email_service
 from app.core.config import settings
 from app.core.database import get_db, AsyncSessionLocal
-from app.models.orm import SystemErrorLog
+from app.models.orm import SystemErrorLog, User
+from app.core.security import admin_only
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/health", tags=["Health & Monitoring"])
@@ -57,21 +58,20 @@ async def report_client_error(report: ClientErrorReport, request: Request, backg
     return {"status": "reported"}
 
 @router.get("/crash-test")
-async def crash_test():
-    """Endpoint to test the Sentry-style error monitor."""
-    # This will trigger a ZeroDivisionError which should be caught by global_exception_handler
+async def crash_test(admin: User = Depends(admin_only)):
+    """Endpoint to test the Sentry-style error monitor (admin-only)."""
     return 1 / 0
 
 
 import smtplib
 
 @router.get("/smtp-diag")
-async def smtp_diag(to: str = "shubhkatiyar0109@gmail.com"):
-    """Diagnostic endpoint to test live SMTP connection on Render."""
+async def smtp_diag(to: str = "support@vlynxly.com", admin: User = Depends(admin_only)):
+    """Diagnostic endpoint to test live SMTP connection on Render (admin-only)."""
     logs = []
     user = email_service.smtp_user
-    pwd = email_service.smtp_password
-    logs.append(f"User: {user}, Pwd length: {len(pwd) if pwd else 0}")
+    pwd_configured = bool(email_service.smtp_password)
+    logs.append(f"User configured: {bool(user)}, Pwd configured: {pwd_configured}")
     
     from app.services.email_service import IPv4ForcedSocket
     # 1. Test Port 465

@@ -19,6 +19,8 @@ from sqlalchemy.future import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.encryption import get_cipher, EncryptionConfigurationError
+from app.core.security import admin_only
+from app.models.orm import User
 
 def _sqlite_column_migrations():
     """Columns added to existing databases, using SQLite-compatible types/defaults."""
@@ -186,7 +188,9 @@ async def lifespan(app: FastAPI):
     secret_key = (getattr(settings, "SECRET_KEY", None) or "").strip()
     if is_prod:
         if not secret_key or secret_key in insecure_keys or len(secret_key) < 32:
-            print("[WARNING] Insecure or short SECRET_KEY in production. Using enhanced entropy.")
+            raise RuntimeError(
+                "In production, SECRET_KEY must be a cryptographically secure random string with at least 32 characters."
+            )
     elif not secret_key or secret_key in insecure_keys:
         print("[WARNING] Insecure default SECRET_KEY in use. Replace with a secure random key before deploying to production.")
 
@@ -526,7 +530,33 @@ async def serve_voice_media(
     path = await _verify_media_access(filename, "voice", token, authorization, db)
     return FileResponse(path)
 
-app.mount("/media", StaticFiles(directory="./media"), name="media")
+@app.get("/media/memories/{filename}")
+async def serve_memory_media(
+    filename: str,
+    token: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db)
+):
+    path = await _verify_media_access(filename, "memories", token, authorization, db)
+    return FileResponse(path)
+
+@app.get("/media/avatars/{filename}")
+async def serve_avatar_media(filename: str):
+    clean = os.path.basename(filename)
+    path = os.path.join(settings.MEDIA_DIR, "avatars", clean)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Avatar not found.")
+    return FileResponse(path)
+
+@app.get("/media/surprises/{subfolder}/{filename}")
+async def serve_surprise_media(subfolder: str, filename: str):
+    if subfolder not in ("photos", "videos", "voice"):
+        raise HTTPException(status_code=404, detail="Media not found.")
+    clean = os.path.basename(filename)
+    path = os.path.join(settings.MEDIA_DIR, "surprises", subfolder, clean)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Media not found.")
+    return FileResponse(path)
 
 @app.get("/")
 async def root():
@@ -535,14 +565,14 @@ async def root():
 last_error = {"error": None, "trace": None}
 
 @app.get("/api/debug/last-error")
-async def debug_last_error():
+async def debug_last_error(admin: User = Depends(admin_only)):
     return last_error
 
 @app.get("/api/debug/db")
-async def debug_db():
+async def debug_db(admin: User = Depends(admin_only)):
     try:
         async with AsyncSessionLocal() as db:
-            from app.models.orm import CoupleSpace, User, Message
+            from app.models.orm import CoupleSpace, Message
             from sqlalchemy.future import select
             res = await db.execute(select(CoupleSpace).limit(1))
             res.scalars().first()
@@ -558,7 +588,9 @@ async def debug_db():
         return {"status": "error", "error": str(e), "trace": traceback.format_exc()}
 
 @app.get("/api/debug/insert")
-async def debug_insert():
+async def debug_insert(admin: User = Depends(admin_only)):
+    if getattr(settings, "ENVIRONMENT", "").lower() == "production":
+        raise HTTPException(status_code=403, detail="Debug insert is disabled in production.")
     try:
         from app.models.orm import Message
         import uuid
