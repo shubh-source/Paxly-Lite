@@ -113,7 +113,10 @@ async def verify_premium_payment(req: VerifyPaymentRequest, cu: User = Depends(g
     if is_mock:
         if is_prod:
             raise HTTPException(400, "Mock payment orders are strictly forbidden in production.")
-        await db.execute(update(User).where(User.id == cu.id).values(is_premium=True))
+        user_ids = [cu.id]
+        if cu.partner_id:
+            user_ids.append(cu.partner_id)
+        await db.execute(update(User).where(User.id.in_(user_ids)).values(is_premium=True))
         await db.commit()
         return {"status": "success", "message": "Mock payment verified and Premium unlocked!"}
 
@@ -126,7 +129,10 @@ async def verify_premium_payment(req: VerifyPaymentRequest, cu: User = Depends(g
             'razorpay_payment_id': req.razorpay_payment_id,
             'razorpay_signature': req.razorpay_signature
         })
-        await db.execute(update(User).where(User.id == cu.id).values(is_premium=True))
+        user_ids = [cu.id]
+        if cu.partner_id:
+            user_ids.append(cu.partner_id)
+        await db.execute(update(User).where(User.id.in_(user_ids)).values(is_premium=True))
         log = PaymentLog(booking_id=req.razorpay_order_id, booking_type="premium_upgrade", event="payment_verified", data={"payment_id": req.razorpay_payment_id})
         db.add(log)
         await db.commit()

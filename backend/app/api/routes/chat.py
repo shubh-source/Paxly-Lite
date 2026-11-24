@@ -444,10 +444,11 @@ async def get_messages(
 
 @router.post("/upload-media")
 async def upload_media(file: UploadFile = File(...), cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    space, _ = await resolve_and_sync_space(cu, db)
+    space, partner = await resolve_and_sync_space(cu, db)
     space_id = space.id if space else (cu.couple_space_id or f"solo_{cu.id}")
     
-    limit_mb = settings.MAX_FILE_SIZE_MB if cu.is_premium else 5
+    is_prem = bool(cu.is_premium or (partner and partner.is_premium))
+    limit_mb = settings.MAX_FILE_SIZE_MB if is_prem else 5
     max_bytes = limit_mb * 1024 * 1024
     target_dir = os.path.join(settings.MEDIA_DIR, "chat")
 
@@ -777,7 +778,8 @@ async def get_chat_space(cu: User = Depends(get_current_user), db: AsyncSession 
             "id": partner.id if partner else None,
             "name": partner.name if partner else "Partner",
             "avatar_url": getattr(partner, "avatar_url", None),
-            "public_key": getattr(partner, "public_key", None)
+            "public_key": getattr(partner, "public_key", None),
+            "is_premium": bool(getattr(partner, "is_premium", False)) if partner else False
         }
     }
 

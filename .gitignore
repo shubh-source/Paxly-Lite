@@ -16,6 +16,7 @@ dist-web/
 .DS_Store
 
 # Static/Media
+media/
 backend/media/*
 !backend/media/.gitkeep
 

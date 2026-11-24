@@ -31,6 +31,10 @@ export default function PremiumUpgrade({ onUpgradeSuccess, onCancel }) {
               razorpay_payment_id: "pay_mock_12345",
               razorpay_signature: "mock_signature"
             });
+            try {
+              const cached = JSON.parse(localStorage.getItem('ros_user') || '{}');
+              localStorage.setItem('ros_user', JSON.stringify({ ...cached, is_premium: true }));
+            } catch(e) {}
             setShowSuccess(true);
           } catch (e) {
             alert('Mock verification failed.');
@@ -51,6 +55,10 @@ export default function PremiumUpgrade({ onUpgradeSuccess, onCancel }) {
         handler: async (response) => {
           try {
             await verifyPremiumPayment(response);
+            try {
+              const cached = JSON.parse(localStorage.getItem('ros_user') || '{}');
+              localStorage.setItem('ros_user', JSON.stringify({ ...cached, is_premium: true }));
+            } catch(e) {}
             setShowSuccess(true);
           } catch (e) {
             alert('Verification failed. Contact support.');
