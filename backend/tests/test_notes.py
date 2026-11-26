@@ -128,7 +128,7 @@ async def test_notes_time_capsule_locked(test_env):
     future_unlock = (datetime.utcnow() + timedelta(days=5)).isoformat()
 
     async with session_factory() as session:
-        u = User(id="u_locked_test", name="Rishi", email="rishi@test.com", password="hash", partner_id=None, couple_space_id=None)
+        u = User(id="u_locked_test", name="Rishi", email="rishi@test.com", password="hash", partner_id=None, couple_space_id=None, is_premium=True)
         session.add(u)
         await session.commit()
 

@@ -445,7 +445,10 @@ export default function AIAssistant() {
       let errorMsg;
       const errDetail = err.response?.data?.detail || err.message || "Unknown error";
 
-      if (!err.response || err.message === 'Network Error') {
+      if (err.response?.status === 402) {
+        setShowPremiumModal(true);
+        errorMsg = errDetail || "Daily free Aura AI message limit reached. Upgrade to Vlynxly Premium for unlimited conversations!";
+      } else if (!err.response || err.message === 'Network Error') {
         errorMsg = "Aura ka server abhi wakeup ho raha hai (Render free tier). Please 30 seconds baad dobara try karein! 🔄";
       } else if (err.response?.status === 503) {
         errorMsg = "Aura ka AI engine configure nahi hua hai. Backend me GOOGLE_API_KEY set karein! 🔑";

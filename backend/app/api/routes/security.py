@@ -292,6 +292,13 @@ async def verify_security_question(req: SecurityQuestionVerifyRequest, db: Async
 async def update_preferences(req: PreferencesUpdate, db: AsyncSession = Depends(get_db), cu: User = Depends(get_current_user)):
     update_data = req.dict(exclude_unset=True)
     if not update_data: return {"status": "no_changes"}
+
+    if update_data.get("stealth_mode"):
+        partner_res = await db.execute(select(User).filter(User.id == cu.partner_id)) if cu.partner_id else None
+        partner = partner_res.scalars().first() if partner_res else None
+        if not (cu.is_premium or (partner and getattr(partner, "is_premium", False))):
+            raise HTTPException(402, "Stealth Mode disguise requires a Vlynxly Premium subscription.")
+
     await db.execute(update(User).where(User.id == cu.id).values(**update_data))
     await db.commit()
     return {"status": "ok", "preferences": update_data}

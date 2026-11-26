@@ -66,7 +66,7 @@ async def test_love_note_timer_expiry_notifications_and_gift(test_env):
     client = test_env["client"]
 
     async with session_factory() as session:
-        u1 = User(id="u_sender", name="Aarav", email="aarav@test.com", password="hash", partner_id="u_receiver", couple_space_id="space_couple")
+        u1 = User(id="u_sender", name="Aarav", email="aarav@test.com", password="hash", partner_id="u_receiver", couple_space_id="space_couple", is_premium=True)
         u2 = User(id="u_receiver", name="Priya", email="priya@test.com", password="hash", partner_id="u_sender", couple_space_id="space_couple")
         session.add_all([u1, u2])
         await session.commit()

@@ -783,11 +783,22 @@ async def get_chat_space(cu: User = Depends(get_current_user), db: AsyncSession 
         }
     }
 
+PREMIUM_THEMES = {
+    "lavender", "ocean", "midnight", "arctic", "galaxy", "cherry",
+    "heartbeat", "pastel", "moonlit", "loveblush", "velvet_rose",
+    "crystal_heart", "golden_eternity", "neon_pulse", "ocean_breeze", "warm_embers"
+}
+
 @router.patch("/space/theme")
 async def update_theme(data: dict, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    space, _ = await resolve_and_sync_space(cu, db)
+    space, partner = await resolve_and_sync_space(cu, db)
     space_id = space.id
     theme_id = data.get("theme_id", "classic")
+
+    if theme_id in PREMIUM_THEMES:
+        if not (cu.is_premium or (partner and getattr(partner, "is_premium", False))):
+            raise HTTPException(402, "VIP chat themes require a Vlynxly Premium subscription.")
+
     await db.execute(update(CoupleSpace).where(CoupleSpace.id == space_id).values(theme_id=theme_id, chat_wallpaper=None))
     await db.commit()
 

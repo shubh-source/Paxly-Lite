@@ -265,7 +265,7 @@ async def test_media_upload_size_limit_free_vs_premium(premium_env):
 
 @pytest.mark.asyncio
 async def test_mood_history_relational_timeline(premium_env):
-    """Verifies that mood history returns emotional timeline entries for both users."""
+    """Verifies that mood history is gated for free users and accessible for premium."""
     client = premium_env["client"]
     token_alice = premium_env["token_alice"]
     session_factory = premium_env["session_factory"]
@@ -278,6 +278,19 @@ async def test_mood_history_relational_timeline(premium_env):
         session.add_all([m1, m2])
         await session.commit()
 
+    # 1. Alice is free -> 402
+    r_free = await client.get("/api/mood/history?limit=10", headers=headers)
+    assert r_free.status_code == 402
+    assert "premium" in r_free.json()["detail"].lower()
+
+    # 2. Upgrade Bob to Premium (shared couple space)
+    async with session_factory() as session:
+        res = await session.execute(select(User).filter(User.id == "u_bob"))
+        bob = res.scalars().first()
+        bob.is_premium = True
+        await session.commit()
+
+    # 3. Now succeeds
     r = await client.get("/api/mood/history?limit=10", headers=headers)
     assert r.status_code == 200
     moods = r.json()
@@ -285,6 +298,92 @@ async def test_mood_history_relational_timeline(premium_env):
     user_ids = {m["user_id"] for m in moods}
     assert "u_alice" in user_ids
     assert "u_bob" in user_ids
+
+
+@pytest.mark.asyncio
+async def test_vip_chat_themes_gating(premium_env):
+    """Verifies that VIP chat themes require premium, while standard themes are free."""
+    client = premium_env["client"]
+    token_alice = premium_env["token_alice"]
+    session_factory = premium_env["session_factory"]
+    headers = {"Authorization": f"Bearer {token_alice}"}
+
+    # 1. Standard theme succeeds for free user
+    r_classic = await client.patch("/api/chat/space/theme", json={"theme_id": "classic"}, headers=headers)
+    assert r_classic.status_code == 200
+    assert r_classic.json()["theme_id"] == "classic"
+
+    # 2. VIP theme returns 402 for free user
+    r_vip = await client.patch("/api/chat/space/theme", json={"theme_id": "midnight"}, headers=headers)
+    assert r_vip.status_code == 402
+    assert "premium" in r_vip.json()["detail"].lower()
+
+    # 3. Upgrade user to Premium -> VIP theme succeeds
+    async with session_factory() as session:
+        res = await session.execute(select(User).filter(User.id == "u_alice"))
+        alice = res.scalars().first()
+        alice.is_premium = True
+        await session.commit()
+
+    r_vip_ok = await client.patch("/api/chat/space/theme", json={"theme_id": "midnight"}, headers=headers)
+    assert r_vip_ok.status_code == 200
+    assert r_vip_ok.json()["theme_id"] == "midnight"
+
+
+@pytest.mark.asyncio
+async def test_stealth_mode_premium_gating(premium_env):
+    """Verifies that stealth disguise mode requires premium."""
+    client = premium_env["client"]
+    token_alice = premium_env["token_alice"]
+    session_factory = premium_env["session_factory"]
+    headers = {"Authorization": f"Bearer {token_alice}"}
+
+    # 1. Free user enabling stealth_mode -> 402
+    r_stealth = await client.patch("/api/security/preferences", json={"stealth_mode": True}, headers=headers)
+    assert r_stealth.status_code == 402
+    assert "premium" in r_stealth.json()["detail"].lower()
+
+    # 2. Upgrade to Premium -> succeeds
+    async with session_factory() as session:
+        res = await session.execute(select(User).filter(User.id == "u_alice"))
+        alice = res.scalars().first()
+        alice.is_premium = True
+        await session.commit()
+
+    r_ok = await client.patch("/api/security/preferences", json={"stealth_mode": True}, headers=headers)
+    assert r_ok.status_code == 200
+    assert r_ok.json()["preferences"]["stealth_mode"] is True
+
+
+@pytest.mark.asyncio
+async def test_deep_lab_session_start_gating(premium_env, monkeypatch):
+    """Verifies that Deep Lab session initiation is gated behind premium."""
+    client = premium_env["client"]
+    token_alice = premium_env["token_alice"]
+    session_factory = premium_env["session_factory"]
+    headers = {"Authorization": f"Bearer {token_alice}"}
+
+    import app.api.routes.ai as ai_mod
+    async def mock_summarize(history: str, *args, **kwargs):
+        return f"Summary: {history[:20]}"
+    monkeypatch.setattr(ai_mod, "summarize_history", mock_summarize)
+
+    # 1. Free user -> 402
+    r_free = await client.post("/api/ai/session/start", json={"days": 7, "chat_history": "Hello test"}, headers=headers)
+    assert r_free.status_code == 402
+    assert "premium" in r_free.json()["detail"].lower()
+
+    # 2. Upgrade Alice to Premium -> succeeds
+    async with session_factory() as session:
+        res = await session.execute(select(User).filter(User.id == "u_alice"))
+        alice = res.scalars().first()
+        alice.is_premium = True
+        await session.commit()
+
+    r_ok = await client.post("/api/ai/session/start", json={"days": 7, "chat_history": "Hello test"}, headers=headers)
+    assert r_ok.status_code == 200
+    assert "session_id" in r_ok.json()
+
 
 
 @pytest.mark.asyncio
@@ -320,4 +419,38 @@ async def test_deep_lab_session_lifecycle(premium_env):
     assert act_data["session_id"] == "sess_123"
     assert act_data["status"] == "interviewing"
     assert act_data["my_pov_done"] is False
+
+
+@pytest.mark.asyncio
+async def test_time_capsule_notes_gating(premium_env):
+    """Verifies that future locked time-capsule love notes require premium."""
+    from datetime import datetime, timedelta
+    client = premium_env["client"]
+    token_alice = premium_env["token_alice"]
+    session_factory = premium_env["session_factory"]
+    headers = {"Authorization": f"Bearer {token_alice}"}
+
+    future_unlock = (datetime.utcnow() + timedelta(days=2)).isoformat() + "Z"
+
+    # 1. Normal note without future unlock succeeds for free user
+    r_normal = await client.post("/api/notes/", json={"title": "Love", "content": "Just a note"}, headers=headers)
+    assert r_normal.status_code == 200
+
+    # 2. Time-capsule note with future unlock fails with 402 for free user
+    r_locked_fail = await client.post("/api/notes/", json={"title": "Capsule", "content": "Wait for it", "unlock_at": future_unlock}, headers=headers)
+    assert r_locked_fail.status_code == 402
+    assert "premium" in r_locked_fail.json()["detail"].lower()
+
+    # 3. Upgrade Alice to premium
+    async with session_factory() as session:
+        res = await session.execute(select(User).filter(User.id == "u_alice"))
+        alice = res.scalars().first()
+        alice.is_premium = True
+        await session.commit()
+
+    # 4. Now time-capsule succeeds
+    r_locked_ok = await client.post("/api/notes/", json={"title": "Capsule", "content": "Secret surprise", "unlock_at": future_unlock}, headers=headers)
+    assert r_locked_ok.status_code == 200
+    assert r_locked_ok.json()["unlock_at"] is not None
+
 

@@ -88,6 +88,9 @@ async def mood_history(limit: int = 30, cu: User = Depends(get_current_user), db
     from app.api.routes.chat import resolve_and_sync_space
     space, partner = await resolve_and_sync_space(cu, db)
     
+    if not (cu.is_premium or (partner and getattr(partner, "is_premium", False))):
+        raise HTTPException(402, "Mood Sync History requires a Vlynxly Premium subscription.")
+    
     user_ids = [str(cu.id)]
     user_map = {str(cu.id): cu.name or "You"}
     if partner:

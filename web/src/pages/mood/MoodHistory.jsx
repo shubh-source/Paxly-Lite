@@ -14,13 +14,15 @@ export default function MoodHistory() {
   const [filter, setFilter] = useState('both');
   const [showPremiumModal, setShowPremiumModal] = useState(false);
 
+  const isPremium = user?.is_premium || partner?.is_premium;
+
   useEffect(() => { 
-    if (user?.is_premium) {
+    if (isPremium) {
       getMoodHistory(60).then(setMoods); 
     }
-  }, [user?.is_premium]);
+  }, [isPremium]);
 
-  if (!user?.is_premium) {
+  if (!isPremium) {
     return (
       <div className="page" style={{ paddingBottom:80 }}>
         <header className="header" style={{ background:'rgba(22,22,24,0.4)', borderBottom:'1px solid rgba(255,255,255,0.05)', margin:'20px 20px 12px', borderRadius:'24px', padding:'16px 20px', boxShadow:'0 10px 30px rgba(0,0,0,0.3)' }}>

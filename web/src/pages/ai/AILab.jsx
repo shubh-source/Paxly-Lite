@@ -26,7 +26,8 @@ export default function AILab() {
   const [showPremiumModal, setShowPremiumModal] = useState(false);
   const bottomRef = useRef(null);
   const nav = useNavigate();
-  const { user } = useAuth();
+  const { user, partner } = useAuth();
+  const isPremium = user?.is_premium || partner?.is_premium;
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior:'smooth' }); }, [msgs]);
 
@@ -137,7 +138,7 @@ export default function AILab() {
     setLoading(false);
   };
 
-  if (!user?.is_premium) {
+  if (!isPremium) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', position: 'fixed', inset: 0, background: 'var(--bg)', overflow: 'hidden' }}>
         <header className="header" style={{ padding: '20px', display: 'flex', alignItems: 'center' }}>

@@ -20,6 +20,21 @@ from app.websocket.manager import manager
 
 router = APIRouter(prefix="/ai", tags=["AI"])
 
+_ai_daily_usage: Dict[str, Dict[str, Any]] = {}
+
+def check_and_increment_ai_usage(user_id: str, is_premium: bool, limit: int = 15) -> bool:
+    if is_premium:
+        return True
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    user_usage = _ai_daily_usage.get(user_id)
+    if not user_usage or user_usage.get("date") != today:
+        _ai_daily_usage[user_id] = {"date": today, "count": 1}
+        return True
+    if user_usage["count"] >= limit:
+        return False
+    user_usage["count"] += 1
+    return True
+
 SYSTEM_PROMPT = """AURA — MASTER AI SPECIFICATION
 
 Project: Vlynxly
@@ -1314,6 +1329,7 @@ async def generate_ai_text(messages: list, system_prompt: str = None, json_mode:
 
 @router.post("/chat", response_model=AIResponse)
 async def ai_chat(data: AIRequest, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    partner = None
     partner_name = "your partner"
     dates_info = ""
     
@@ -1364,6 +1380,13 @@ async def ai_chat(data: AIRequest, cu: User = Depends(get_current_user), db: Asy
     is_imminent_risk = runtime_state.safety.risk_level == "RISK_4"
     is_moderate_risk = runtime_state.safety.risk_level == "RISK_3"
     has_verified_partner = bool(cu.partner_id)
+
+    # Free tier limit check (15 messages/day) - Safety/crisis messages are NEVER blocked by paywalls
+    partner_is_prem = bool(partner and getattr(partner, "is_premium", False))
+    is_prem = bool(cu.is_premium or partner_is_prem)
+    if not is_prem and not (is_imminent_risk or is_moderate_risk):
+        if not check_and_increment_ai_usage(cu.id, is_premium=False, limit=15):
+            raise HTTPException(402, "Free AI limit (15 msgs/day) reached. Upgrade to Vlynxly Premium for unlimited conversations and Deep Lab access.")
 
     # Determine whether an automatic alert should be attempted immediately
     should_attempt_auto_alert = (
@@ -1644,6 +1667,11 @@ async def get_session_history(cu: User = Depends(get_current_user), db: AsyncSes
 async def start_session(data: AISessionStart, cu: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     if not cu.couple_space_id or not cu.partner_id:
         raise HTTPException(400, "Partner connection required.")
+
+    partner_res = await db.execute(select(User).filter(User.id == cu.partner_id))
+    partner = partner_res.scalars().first()
+    if not (cu.is_premium or (partner and getattr(partner, "is_premium", False))):
+        raise HTTPException(402, "Relationship Counseling Lab requires a Vlynxly Premium subscription.")
     
     # Bound time window between 1 and 30 days
     days_window = max(1, min(data.days or 7, 30))

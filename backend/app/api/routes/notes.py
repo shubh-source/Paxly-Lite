@@ -140,6 +140,12 @@ async def create_note(data: NoteCreate, cu: User = Depends(get_current_user), db
     clean_unlock_at = _to_naive_utc(data.unlock_at)
     is_future_capsule = bool(clean_unlock_at and clean_unlock_at > datetime.now(timezone.utc).replace(tzinfo=None))
 
+    if is_future_capsule:
+        partner_res = await db.execute(select(User).filter(User.id == cu.partner_id)) if cu.partner_id else None
+        partner = partner_res.scalars().first() if partner_res else None
+        if not (cu.is_premium or (partner and getattr(partner, "is_premium", False))):
+            raise HTTPException(402, "Time-capsule locked love notes require a Vlynxly Premium subscription.")
+
     encrypted_content = encrypt_data(data.content) if data.content else None
     note_id = str(uuid.uuid4())
     new_note = Note(

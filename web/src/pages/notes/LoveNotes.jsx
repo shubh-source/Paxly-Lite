@@ -7,6 +7,7 @@ import GoldenDateTimePicker from '../../components/ui/GoldenDateTimePicker';
 import { Icons } from '../../components/ui/Icons';
 import { useAuth } from '../../context/AuthContext';
 import { wsService } from '../../services/websocket';
+import PremiumUpgrade from '../../components/premium/PremiumUpgrade';
 
 const NOTE_THEMES = [
   { id: 'LoveNote', label: 'Note', Icon: Icons.LoveNote },
@@ -31,13 +32,14 @@ function getNoteIcon(title) {
 
 export default function LoveNotes() {
   const nav = useNavigate();
-  const { user } = useAuth();
+  const { user, setUser } = useAuth();
   const [notes, setNotes] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [content, setContent] = useState('');
   const [mood, setMood] = useState('LoveNote');
   const [unlockDate, setUnlockDate] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showPremiumModal, setShowPremiumModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [initLoad, setInitLoad] = useState(true);
   const [activeGiftNote, setActiveGiftNote] = useState(null);
@@ -255,7 +257,13 @@ export default function LoveNotes() {
 
               {unlockDate ? (
                 <div 
-                  onClick={() => setShowDatePicker(true)}
+                  onClick={() => {
+                    if (!user?.is_premium) {
+                      setShowPremiumModal(true);
+                    } else {
+                      setShowDatePicker(true);
+                    }
+                  }}
                   style={{
                     background: 'linear-gradient(135deg, rgba(201,169,110,0.14) 0%, rgba(28,28,34,0.85) 100%)',
                     border: '1px solid rgba(201,169,110,0.4)',
@@ -297,7 +305,13 @@ export default function LoveNotes() {
                 </div>
               ) : (
                 <div 
-                  onClick={() => setShowDatePicker(true)}
+                  onClick={() => {
+                    if (!user?.is_premium) {
+                      setShowPremiumModal(true);
+                    } else {
+                      setShowDatePicker(true);
+                    }
+                  }}
                   style={{
                     background: 'rgba(255,255,255,0.02)',
                     border: '1px dashed rgba(201,169,110,0.35)',
@@ -512,6 +526,16 @@ export default function LoveNotes() {
           }}
           onOpened={(id, updatedNote) => {
             setNotes(prev => prev.map(n => n.id === id ? { ...n, ...(updatedNote || {}), is_opened: true } : n));
+          }}
+        />
+      )}
+
+      {showPremiumModal && (
+        <PremiumUpgrade
+          onCancel={() => setShowPremiumModal(false)}
+          onUpgradeSuccess={() => {
+            setShowPremiumModal(false);
+            setUser({ ...user, is_premium: true });
           }}
         />
       )}

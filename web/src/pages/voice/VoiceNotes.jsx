@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { Icons } from '../../components/ui/Icons';
+import PremiumUpgrade from '../../components/premium/PremiumUpgrade';
 
 function formatTime(seconds) {
   const m = Math.floor(seconds / 60);
@@ -142,6 +143,7 @@ function VoicePlayer({ id, url, customName, fromName, createdAt, size, onDelete,
 export default function VoiceNotes() {
   const { user } = useAuth();
   const nav = useNavigate();
+  const [showPremiumModal, setShowPremiumModal] = useState(false);
   const [notes, setNotes] = useState([]);
   const [recording, setRecording] = useState(false);
   const [recordTime, setRecordTime] = useState(0);
@@ -281,7 +283,7 @@ export default function VoiceNotes() {
       const monthKey = `paxly_renames_${new Date().toISOString().slice(0, 7)}`;
       let count = parseInt(localStorage.getItem(monthKey) || '0', 10);
       if (count >= 10) {
-        alert("💎 You've used all 10 free Voice Note renames this month. Upgrade to Premium for unlimited organization and customization!");
+        setShowPremiumModal(true);
         return;
       }
     }
@@ -300,6 +302,10 @@ export default function VoiceNotes() {
       
       fetchNotes();
     } catch (err) {
+      if (err.response?.status === 402) {
+        setShowPremiumModal(true);
+        return;
+      }
       alert('Failed to rename: ' + (err.response?.data?.detail || err.message));
     }
   };
@@ -450,6 +456,16 @@ export default function VoiceNotes() {
         @keyframes fadeInUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes pulseWave { 0% { transform: scale(1); opacity: 0.6; } 100% { transform: scale(1.6); opacity: 0; } }
       `}</style>
+
+      {showPremiumModal && (
+        <PremiumUpgrade
+          onCancel={() => setShowPremiumModal(false)}
+          onUpgradeSuccess={() => {
+            setShowPremiumModal(false);
+            window.location.reload();
+          }}
+        />
+      )}
     </div>
   );
 }

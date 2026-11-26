@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import api, { resolveMediaUrl } from '../../services/api';
 import { Icons } from '../../components/ui/Icons';
+import PremiumUpgrade from '../../components/premium/PremiumUpgrade';
 
 // --- LEGAL CONTENT GROUNDED IN PRODUCTION FEATURES ---
 const TERMS = [
@@ -108,6 +109,7 @@ export default function Settings() {
   const initialSub = searchParams.get('sub');
   const [sub, setSub] = useState(initialSub || null);
   const [copiedSpace, setCopiedSpace] = useState(false);
+  const [showPremiumModal, setShowPremiumModal] = useState(false);
 
   const logout = () => { logoutUser(); nav('/'); };
 
@@ -134,18 +136,36 @@ export default function Settings() {
   };
 
   // Router for sub-views
-  if (sub === 'profile')        return <ProfileSub user={user} setUser={setUser} onBack={() => { setSearchParams({}); setSub(null); }} />;
-  if (sub === 'security')       return <SecuritySub user={user} onBack={() => { setSearchParams({}); setSub(null); }} onOpenLogs={() => setSub('logs')} onOpenPassword={() => setSub('password')} />;
-  if (sub === 'password')       return <PasswordSub onBack={() => { setSearchParams({}); setSub('security'); }} />;
-  if (sub === 'privacy')        return <PrivacySub user={user} setUser={setUser} onBack={() => { setSearchParams({}); setSub(null); }} />;
-  if (sub === 'relationship')   return <RelationshipSub user={user} setUser={setUser} onBack={() => { setSearchParams({}); setSub(null); }} />;
-  if (sub === 'terms')          return <LegalSub title="Terms of Service" content={TERMS} onBack={() => { setSearchParams({}); setSub(null); }} tabType="terms" />;
-  if (sub === 'privacy-policy') return <LegalSub title="Privacy Policy" content={PRIVACY} onBack={() => { setSearchParams({}); setSub(null); }} tabType="privacy" />;
-  if (sub === 'cookies')        return <LegalSub title="Cookie & Local Storage Policy" content={COOKIES} onBack={() => { setSearchParams({}); setSub(null); }} tabType="cookies" />;
-  if (sub === 'compliance')     return <LegalSub title="Certified Compliance Architecture" content={COMPLIANCE} onBack={() => { setSearchParams({}); setSub(null); }} tabType="privacy" />;
-  if (sub === 'about')          return <AboutSub onBack={() => { setSearchParams({}); setSub(null); }} />;
-  if (sub === 'closure')        return <ClosureSub onBack={() => { setSearchParams({}); setSub(null); }} onRequested={logout} />;
-  if (sub === 'logs')           return <IntruderLogsSub onBack={() => { setSearchParams({}); setSub('security'); }} />;
+  let subContent = null;
+  if (sub === 'profile')        subContent = <ProfileSub user={user} setUser={setUser} onBack={() => { setSearchParams({}); setSub(null); }} onRequirePremium={() => setShowPremiumModal(true)} />;
+  else if (sub === 'security')       subContent = <SecuritySub user={user} onBack={() => { setSearchParams({}); setSub(null); }} onOpenLogs={() => setSub('logs')} onOpenPassword={() => setSub('password')} />;
+  else if (sub === 'password')       subContent = <PasswordSub onBack={() => { setSearchParams({}); setSub('security'); }} />;
+  else if (sub === 'privacy')        subContent = <PrivacySub user={user} setUser={setUser} onBack={() => { setSearchParams({}); setSub(null); }} onRequirePremium={() => setShowPremiumModal(true)} />;
+  else if (sub === 'relationship')   subContent = <RelationshipSub user={user} setUser={setUser} onBack={() => { setSearchParams({}); setSub(null); }} />;
+  else if (sub === 'terms')          subContent = <LegalSub title="Terms of Service" content={TERMS} onBack={() => { setSearchParams({}); setSub(null); }} tabType="terms" />;
+  else if (sub === 'privacy-policy') subContent = <LegalSub title="Privacy Policy" content={PRIVACY} onBack={() => { setSearchParams({}); setSub(null); }} tabType="privacy" />;
+  else if (sub === 'cookies')        subContent = <LegalSub title="Cookie & Local Storage Policy" content={COOKIES} onBack={() => { setSearchParams({}); setSub(null); }} tabType="cookies" />;
+  else if (sub === 'compliance')     subContent = <LegalSub title="Certified Compliance Architecture" content={COMPLIANCE} onBack={() => { setSearchParams({}); setSub(null); }} tabType="privacy" />;
+  else if (sub === 'about')          subContent = <AboutSub onBack={() => { setSearchParams({}); setSub(null); }} />;
+  else if (sub === 'closure')        subContent = <ClosureSub onBack={() => { setSearchParams({}); setSub(null); }} onRequested={logout} />;
+  else if (sub === 'logs')           subContent = <IntruderLogsSub onBack={() => { setSearchParams({}); setSub('security'); }} />;
+
+  if (subContent) {
+    return (
+      <>
+        {subContent}
+        {showPremiumModal && (
+          <PremiumUpgrade
+            onCancel={() => setShowPremiumModal(false)}
+            onUpgradeSuccess={() => {
+              setShowPremiumModal(false);
+              setUser({ ...user, is_premium: true });
+            }}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="page" style={{ paddingBottom: 110, background: 'var(--bg, #09090B)', minHeight: '100vh' }}>
@@ -304,10 +324,17 @@ export default function Settings() {
               <Toggle 
                 value={user?.stealth_mode} 
                 onChange={async (v) => {
+                  if (v && !user?.is_premium) {
+                    setShowPremiumModal(true);
+                    return;
+                  }
                   try {
                     await api.patch('/security/preferences', { stealth_mode: v });
                     setUser({ ...user, stealth_mode: v });
-                  } catch (e) { console.error(e); }
+                  } catch (e) {
+                    if (e.response?.status === 402) setShowPremiumModal(true);
+                    console.error(e);
+                  }
                 }} 
               />
             } 
@@ -534,6 +561,15 @@ export default function Settings() {
         </div>
 
       </div>
+      {showPremiumModal && (
+        <PremiumUpgrade
+          onCancel={() => setShowPremiumModal(false)}
+          onUpgradeSuccess={() => {
+            setShowPremiumModal(false);
+            setUser({ ...user, is_premium: true });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -963,12 +999,19 @@ function IntruderLogsSub({ onBack }) {
   );
 }
 
-function PrivacySub({ user, setUser, onBack }) {
+function PrivacySub({ user, setUser, onBack, onRequirePremium }) {
   const update = async (key, val) => {
+    if (key === 'stealth_mode' && val && !user?.is_premium) {
+      if (onRequirePremium) onRequirePremium();
+      return;
+    }
     try {
       await api.patch('/security/preferences', { [key]: val });
       setUser({ ...user, [key]: val });
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      if (err.response?.status === 402 && onRequirePremium) onRequirePremium();
+      console.error(err);
+    }
   };
 
   useEffect(() => {
@@ -1199,7 +1242,7 @@ function ClosureSub({ onBack, onRequested }) {
   );
 }
 
-function ProfileSub({ user, setUser, onBack }) {
+function ProfileSub({ user, setUser, onBack, onRequirePremium }) {
   const [name, setName] = useState(user?.name || '');
   const [avatar, setAvatar] = useState(user?.avatar_url || '');
   const [saving, setSaving] = useState(false);
@@ -1225,7 +1268,8 @@ function ProfileSub({ user, setUser, onBack }) {
 
   const generateAI = async () => {
     if (!user.is_premium) {
-      alert('💎 AI Avatar Stylist is a VIP premium feature!');
+      if (onRequirePremium) onRequirePremium();
+      else alert('💎 AI Avatar Stylist is a VIP premium feature!');
       return;
     }
     setSaving(true);

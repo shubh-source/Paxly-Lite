@@ -219,8 +219,8 @@ async def test_ai_session_start_authoritative_history_and_thread_isolation(test_
     monkeypatch.setattr(ai_mod, "summarize_history", mock_summarize)
 
     async with session_factory() as session:
-        u1 = User(id="ai_u1", email="u1@test.com", name="Alice", partner_id="ai_u2", couple_space_id="space_ai_1")
-        u2 = User(id="ai_u2", email="u2@test.com", name="Bob", partner_id="ai_u1", couple_space_id="space_ai_1")
+        u1 = User(id="ai_u1", email="u1@test.com", name="Alice", partner_id="ai_u2", couple_space_id="space_ai_1", is_premium=True)
+        u2 = User(id="ai_u2", email="u2@test.com", name="Bob", partner_id="ai_u1", couple_space_id="space_ai_1", is_premium=True)
         session.add_all([u1, u2])
 
         # Add genuine DB messages in couple space
@@ -246,8 +246,8 @@ async def test_ai_session_start_authoritative_history_and_thread_isolation(test_
 
     # Now verify unverified client fallback when DB history is completely empty
     async with session_factory() as session:
-        u3 = User(id="ai_u3", email="u3@test.com", name="Carol", partner_id="ai_u4", couple_space_id="space_ai_empty")
-        u4 = User(id="ai_u4", email="u4@test.com", name="Dave", partner_id="ai_u3", couple_space_id="space_ai_empty")
+        u3 = User(id="ai_u3", email="u3@test.com", name="Carol", partner_id="ai_u4", couple_space_id="space_ai_empty", is_premium=True)
+        u4 = User(id="ai_u4", email="u4@test.com", name="Dave", partner_id="ai_u3", couple_space_id="space_ai_empty", is_premium=True)
         session.add_all([u3, u4])
         await session.commit()
 
@@ -354,7 +354,7 @@ async def test_love_notes_dashboard_alerts_locked_content_and_owner_only_deletio
     session_factory = test_env["session_factory"]
 
     async with session_factory() as session:
-        u1 = User(id="user_ln_1", email="ln1@test.com", name="Aman", partner_id="user_ln_2", couple_space_id="space_notes_alert")
+        u1 = User(id="user_ln_1", email="ln1@test.com", name="Aman", partner_id="user_ln_2", couple_space_id="space_notes_alert", is_premium=True)
         u2 = User(id="user_ln_2", email="ln2@test.com", name="Priya", partner_id="user_ln_1", couple_space_id="space_notes_alert")
         session.add_all([u1, u2])
         await session.commit()
