@@ -120,6 +120,7 @@ export default function PremiumUpgrade({ onUpgradeSuccess, onCancel }) {
   }
 
   const features = [
+    { icon: <Icons.Sparkles size={24} />, title: "VIP & 3D Interactive Themes", desc: "Unlock all 16 animated 3D chat themes and personalized photo wallpapers." },
     { icon: <Icons.Heart size={24} />, title: "Deep Relationship Lab", desc: "Unlimited AI counseling, emotional tracking, and bond analysis." },
     { icon: <Icons.Gallery size={24} />, title: "High-Fidelity Vault", desc: "Upload uncompressed 4K media up to 50MB per file to your Memory Vault." },
     { icon: <Icons.Shield size={24} />, title: "Stealth Mode & Fake PIN", desc: "Disguise the app as a functional calculator with a secret PIN to protect your privacy." },
