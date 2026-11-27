@@ -786,7 +786,8 @@ async def get_chat_space(cu: User = Depends(get_current_user), db: AsyncSession 
 PREMIUM_THEMES = {
     "lavender", "ocean", "midnight", "arctic", "galaxy", "cherry",
     "heartbeat", "pastel", "moonlit", "loveblush", "velvet_rose",
-    "crystal_heart", "golden_eternity", "neon_pulse", "ocean_breeze", "warm_embers"
+    "crystal_love", "crystal_heart", "golden_anniversary", "golden_eternity",
+    "midnight_starlight", "neon_pulse", "ocean_breeze", "cozy_fireplace", "warm_embers"
 }
 
 @router.patch("/space/theme")
