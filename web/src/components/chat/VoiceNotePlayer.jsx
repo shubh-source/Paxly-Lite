@@ -249,9 +249,17 @@ export default function VoiceNotePlayer({ src, isMe, theme, encryptionKey, initi
     return `${m}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Determine colors based on sender
+  // Determine colors based on sender and theme contrast
+  const isMeLightText = theme.textMe && (
+    theme.textMe.toLowerCase().startsWith('#f') ||
+    theme.textMe.toLowerCase().includes('255') ||
+    theme.textMe.toLowerCase() === '#fff' ||
+    theme.textMe.toLowerCase() === '#ffffff'
+  );
   const fgColor = isMe ? (theme.textMe || '#111') : (theme.textOther || '#fff');
-  const accentColor = isMe ? 'rgba(0,0,0,0.6)' : (theme.accent || '#b3945a');
+  const accentColor = isMe 
+    ? (isMeLightText ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.65)') 
+    : (theme.accent || '#b3945a');
   
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 230 }} onClick={e => e.stopPropagation()}>
@@ -262,7 +270,9 @@ export default function VoiceNotePlayer({ src, isMe, theme, encryptionKey, initi
         onClick={togglePlay}
         style={{ 
           width: 38, height: 38, borderRadius: '50%', 
-          background: isMe ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.12)', 
+          background: isMe 
+            ? (isMeLightText ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.08)') 
+            : 'rgba(255,255,255,0.14)', 
           border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center',
           cursor: 'pointer', flexShrink: 0, padding: 0
         }}

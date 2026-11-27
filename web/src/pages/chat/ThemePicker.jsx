@@ -6,34 +6,35 @@ import { fixUrl } from './Chat';
 
 const THEME_ICONS = {
   custom:             { emoji: '🖼️', desc: 'Custom wallpaper' },
+  // Normal / Free Themes
   classic:            { emoji: '✨', desc: 'Timeless gold' },
-  lavender:           { emoji: '💜', desc: 'Soft purple haze' },
-  rose:               { emoji: '🌹', desc: 'Warm rose glow' },
-  ocean:              { emoji: '🌊', desc: 'Deep blue calm' },
+  rose:               { emoji: '🌹', desc: 'Rose gold glow' },
   cyber:              { emoji: '⚡', desc: 'Electric vibes' },
-  midnight:           { emoji: '🌸', desc: 'Dark romance' },
-  arctic:             { emoji: '❄️', desc: 'Icy blue cool' },
   sunset:             { emoji: '🌅', desc: 'Warm amber dusk' },
   velvet:             { emoji: '☕', desc: 'Cocoa warmth' },
-  galaxy:             { emoji: '🌌', desc: 'Deep space vibes' },
-  // Love themes
+  // VIP Premium Themes
+  lavender:           { emoji: '💜', desc: 'Soft purple haze' },
+  ocean:              { emoji: '🌊', desc: 'Deep ocean calm' },
+  midnight:           { emoji: '🌸', desc: 'Midnight rose' },
+  arctic:             { emoji: '❄️', desc: 'Icy blue cool' },
+  galaxy:             { emoji: '🌌', desc: 'Deep space galaxy' },
   cherry:             { emoji: '🌸', desc: 'Cherry blossom love' },
-  heartbeat:          { emoji: '❤️', desc: 'Heartbeat rush' },
-  pastel:             { emoji: '💝', desc: 'Soft pastel love' },
+  heartbeat:          { emoji: '❤️', desc: 'Heartbeat pulse' },
+  pastel:             { emoji: '💝', desc: 'Soft pastel dream' },
   moonlit:            { emoji: '🌙', desc: 'Moonlit romance' },
-  loveblush:          { emoji: '💕', desc: 'Sweet blush' },
-  // 3D Premium Themes
-  velvet_rose:        { emoji: '🌹', desc: 'Velvet Rose 3D' },
-  crystal_love:       { emoji: '💖', desc: 'Crystal Love 3D' },
-  golden_anniversary: { emoji: '💍', desc: 'Diamond Gold 3D' },
-  midnight_starlight: { emoji: '🌌', desc: 'Midnight Stars 3D' },
-  ocean_breeze:       { emoji: '🌊', desc: 'Ocean Breeze 3D' },
-  cozy_fireplace:     { emoji: '🔥', desc: 'Cozy Fireplace 3D' },
+  loveblush:          { emoji: '💕', desc: 'Sweet love blush' },
+  // 3D Living Interactive Themes
+  velvet_rose:        { emoji: '🌹', desc: '3D Velvet Rose' },
+  crystal_love:       { emoji: '💖', desc: '3D Crystal Love' },
+  golden_anniversary: { emoji: '💍', desc: '3D Diamond Gold' },
+  midnight_starlight: { emoji: '✨', desc: '3D Midnight Stars' },
+  ocean_breeze:       { emoji: '🌊', desc: '3D Ocean Breeze' },
+  cozy_fireplace:     { emoji: '🔥', desc: '3D Cozy Fireplace' },
 };
 
 export default function ThemePicker({ currentTheme, chatWallpaper, onSelect, onWallpaperUpdate, isPremium, onClose, onPremiumRequired }) {
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('premium'); // Default or user togglable
+  const [activeTab, setActiveTab] = useState(isPremium ? 'premium' : 'normal'); // Default based on user premium status
 
   const handleWallpaper = async (e) => {
     if (!isPremium) {
@@ -193,7 +194,7 @@ export default function ThemePicker({ currentTheme, chatWallpaper, onSelect, onW
               fontWeight: 700, border: 'none', cursor: 'pointer', transition: 'all 0.2s',
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
             }}
-          >Premium <span style={{ display: 'inline-flex', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.5))' }}><Icons.Diamond size={14} color="currentColor" /></span></button>
+          >VIP & 3D Themes <span style={{ display: 'inline-flex', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.5))' }}><Icons.Diamond size={14} color="currentColor" /></span></button>
         </div>
 
         <div style={{ maxHeight: '55vh', overflowY: 'auto', paddingRight: 5 }}>

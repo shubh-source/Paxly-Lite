@@ -76,6 +76,18 @@ export const parseSafeReactions = (val) => {
   return {};
 };
 
+export const isAccentLight = (hex) => {
+  if (!hex || typeof hex !== 'string') return true;
+  const c = hex.replace('#', '');
+  if (c.length === 6) {
+    const r = parseInt(c.slice(0, 2), 16);
+    const g = parseInt(c.slice(2, 4), 16);
+    const b = parseInt(c.slice(4, 6), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 >= 140;
+  }
+  return true;
+};
+
 export default function Chat() {
   const { user, partner: authPartner } = useAuth();
   const navigate = useNavigate();
@@ -2157,7 +2169,7 @@ gba(255,255,255,0.06), var(--theme-accent) 15%, transparent);
       >
 
         {/* ── BACKGROUND ────────────────────────────────────── */}
-        <div style={{ position:'absolute', inset:0, zIndex:0, pointerEvents:'none' }}>
+        <div style={{ position:'absolute', inset:0, zIndex:0, pointerEvents:'none', overflow:'hidden' }}>
           {space?.chat_wallpaper ? (
             <>
               <div style={{ width:'100%', height:'100%', background:`url(${fixUrl(space.chat_wallpaper)}) center/cover no-repeat` }} />
@@ -2604,7 +2616,7 @@ gba(255,255,255,0.06), var(--theme-accent) 15%, transparent);
                         position: 'relative',
                         maxWidth: '100%',
                         backdropFilter: activeTheme.backdropBlur || 'blur(12px)',
-                        WebkitbackdropFilter: activeTheme.backdropBlur || 'blur(12px)',
+                        WebkitBackdropFilter: activeTheme.backdropBlur || 'blur(12px)',
                         transform: swipingMsgId === msg.id ? `translateX(${swipeOffset}px)` : 'none',
                         transition: swipingMsgId === msg.id ? 'none' : 'transform 0.2s',
                       }}
@@ -3109,7 +3121,7 @@ gba(255,255,255,0.06), var(--theme-accent) 15%, transparent);
               }}
             >
               {text.trim() || recordState === 'locked' || recordState === 'preview'
-                ? <Icons.Send size={18} color={isRecordingAudio && recordState !== 'preview' ? '#fff' : (activeTheme.textMe || '#000')} />
+                ? <Icons.Send size={18} color={isRecordingAudio && recordState !== 'preview' ? '#fff' : (isAccentLight(activeTheme.accent) ? '#0c0a09' : '#ffffff')} />
                 : <Icons.Mic size={18} color={isRecordingAudio ? '#fff' : (activeTheme.accent || 'var(--muted)')} />}
             </button>
           </div>

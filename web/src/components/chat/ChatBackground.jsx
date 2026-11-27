@@ -288,7 +288,7 @@ function VelvetPetalsBackground() {
   const sizes  = useMemo(() => seededRands(15, 36), []);
   
   return (
-    <div style={{ perspective: '1000px', width: '100%', height: '100%', position: 'absolute', inset: 0 }}>
+    <div style={{ perspective: '1000px', width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
       <style>{`
         @keyframes floatPetal {
           0%   { transform: translateY(110vh) rotateX(0deg) rotateY(0deg) rotateZ(0deg); opacity: 0; }
@@ -298,6 +298,8 @@ function VelvetPetalsBackground() {
         }
         .petal-3d {
           position: absolute;
+          top: 0;
+          pointer-events: none;
           background: radial-gradient(circle at 30% 30%, #ff4b72, #99001b);
           border-radius: 0 50% 50% 50%;
           box-shadow: inset 5px 5px 10px rgba(255,255,255,0.2), 5px 10px 15px rgba(0,0,0,0.5);
@@ -308,7 +310,7 @@ function VelvetPetalsBackground() {
         const size = 20 + sizes[i] * 35;
         return (
           <div key={i} className="petal-3d" style={{
-            left: `${r * 100}%`,
+            left: `${5 + r * 85}%`,
             width: size, height: size,
             animation: `floatPetal ${12 + delays[i] * 10}s ease-in-out infinite`,
             animationDelay: `-${delays[i] * 12}s`
@@ -326,7 +328,7 @@ function CrystalHeartsBackground() {
   const sizes  = useMemo(() => seededRands(12, 66), []);
   
   return (
-    <div style={{ perspective: '800px', width: '100%', height: '100%', position: 'absolute', inset: 0 }}>
+    <div style={{ perspective: '800px', width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
       <style>{`
         @keyframes floatHeartCrystal {
           0%   { transform: translateY(110vh) rotateY(0deg) rotateZ(-15deg) scale(0.8); opacity: 0; }
@@ -336,6 +338,8 @@ function CrystalHeartsBackground() {
         }
         .crystal-heart-wrapper {
           position: absolute;
+          top: 0;
+          pointer-events: none;
           transform-style: preserve-3d;
           filter: drop-shadow(0 15px 25px rgba(255,105,180,0.25));
         }
@@ -344,7 +348,7 @@ function CrystalHeartsBackground() {
         const size = 30 + sizes[i] * 50;
         return (
           <div key={i} className="crystal-heart-wrapper" style={{
-            left: `${r * 90}%`,
+            left: `${5 + r * 85}%`,
             width: size, height: size,
             animation: `floatHeartCrystal ${15 + delays[i] * 12}s linear infinite`,
             animationDelay: `-${delays[i] * 20}s`
@@ -384,7 +388,7 @@ function GoldenBokehBackground() {
   const sizes  = useMemo(() => seededRands(15, 99), []);
   
   return (
-    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden' }}>
+    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
       <style>{`
         @keyframes floatBokeh {
           0%   { transform: translateY(110vh) scale(0.5); opacity: 0; }
@@ -394,6 +398,8 @@ function GoldenBokehBackground() {
         }
         .bokeh-orb {
           position: absolute;
+          top: 0;
+          pointer-events: none;
           border-radius: 50%;
           background: radial-gradient(circle, rgba(212,175,55,0.3) 0%, rgba(212,175,55,0) 70%);
           filter: blur(4px);
@@ -404,7 +410,7 @@ function GoldenBokehBackground() {
         const size = 60 + sizes[i] * 120;
         return (
           <div key={i} className="bokeh-orb" style={{
-            left: `${r * 100}%`,
+            left: `${5 + r * 85}%`,
             width: size, height: size,
             animation: `floatBokeh ${15 + delays[i] * 15}s ease-in-out infinite`,
             animationDelay: `-${delays[i] * 10}s`
@@ -422,7 +428,7 @@ function MidnightStarsBackground() {
   const sizes  = useMemo(() => seededRands(30, 33), []);
   
   return (
-    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden' }}>
+    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
       <style>{`
         @keyframes twinkleStar {
           0%   { opacity: 0; transform: scale(0.5); }
@@ -435,6 +441,7 @@ function MidnightStarsBackground() {
         }
         .star-3d {
           position: absolute;
+          pointer-events: none;
           background: #fff;
           border-radius: 50%;
           box-shadow: 0 0 8px #fff, 0 0 15px #4da6ff;
@@ -444,7 +451,7 @@ function MidnightStarsBackground() {
         const size = 1 + sizes[i] * 3;
         return (
           <div key={i} className="star-3d" style={{
-            left: `${r * 100}%`,
+            left: `${2 + r * 96}%`,
             top: `${sizes[i] * 100}%`,
             width: size, height: size,
             animation: `twinkleStar ${3 + delays[i] * 4}s ease-in-out infinite, driftStar ${40 + delays[i] * 30}s linear infinite`,
@@ -463,7 +470,7 @@ function OceanBubblesBackground() {
   const sizes  = useMemo(() => seededRands(20, 77), []);
   
   return (
-    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden' }}>
+    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
       <style>{`
         @keyframes floatWaterBubble {
           0%   { transform: translateY(110vh) scale(0.8) translateX(0); opacity: 0; }
@@ -473,6 +480,8 @@ function OceanBubblesBackground() {
         }
         .water-bubble {
           position: absolute;
+          top: 0;
+          pointer-events: none;
           border-radius: 50%;
           border: 1px solid rgba(255,255,255,0.3);
           background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.2), rgba(0,229,255,0.05));
@@ -484,7 +493,7 @@ function OceanBubblesBackground() {
         const size = 15 + sizes[i] * 40;
         return (
           <div key={i} className="water-bubble" style={{
-            left: `${r * 100}%`,
+            left: `${5 + r * 88}%`,
             width: size, height: size,
             animation: `floatWaterBubble ${10 + delays[i] * 15}s ease-in infinite`,
             animationDelay: `-${delays[i] * 15}s`
@@ -502,7 +511,7 @@ function FireplaceEmbersBackground() {
   const sizes  = useMemo(() => seededRands(40, 11), []);
   
   return (
-    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden' }}>
+    <div style={{ width: '100%', height: '100%', position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
       <style>{`
         @keyframes floatEmber {
           0%   { transform: translateY(110vh) translateX(0) scale(1); opacity: 0; }
@@ -512,6 +521,8 @@ function FireplaceEmbersBackground() {
         }
         .ember-spark {
           position: absolute;
+          top: 0;
+          pointer-events: none;
           border-radius: 50%;
           background: radial-gradient(circle, #ffcc00 0%, #ff6600 40%, transparent 100%);
           box-shadow: 0 0 10px #ff6600;
@@ -522,7 +533,7 @@ function FireplaceEmbersBackground() {
         const size = 3 + sizes[i] * 8;
         return (
           <div key={i} className="ember-spark" style={{
-            left: `${r * 100}%`,
+            left: `${5 + r * 88}%`,
             width: size, height: size,
             animation: `floatEmber ${15 + delays[i] * 20}s ease-in infinite`,
             animationDelay: `-${delays[i] * 25}s`
